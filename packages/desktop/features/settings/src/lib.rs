@@ -3,7 +3,6 @@
 //! beside a 720 pt column with the open page, the whole screen scrolling under each page's
 //! sticky header. Preferences persist through host-configured storage in Desktop's `settings.v3`
 //! shape where they share a name.
-//!
 //! All state transitions, search indexing, key handlers, job execution, and poll loops operate on
 //! non-generic `&dyn SettingsHost` / `&mut dyn SettingsHost`. Generic bounds appear strictly on
 //! thin `rune::El` view callbacks delegating in one line to non-generic functions.
@@ -171,6 +170,8 @@ pub struct Settings {
     pub spellcheck: bool,
     /// Keep background service running after quit (`keep-running.ts`, opencode#66499); default true.
     pub keep_service_running: bool,
+    /// On Windows, hide the last window in the system tray on close.
+    pub close_to_tray: bool,
     /// First-quit background-service notice answered/skipped (`background-notice-machine.ts`).
     pub background_notice_shown: bool,
     /// Disable the local "This computer" OpenCode server (`rune.settings`: `disableLocalServer`).
@@ -264,6 +265,7 @@ impl Default for Settings {
             pinch_zoom: false,
             spellcheck: true,
             keep_service_running: true,
+            close_to_tray: false,
             background_notice_shown: false,
             disable_local_server: false,
             spellcheck_languages: Vec::new(),
@@ -291,6 +293,7 @@ impl Settings {
     pub fn to_json(&self) -> Value {
         let mut v = self.to_json_base();
         if let Some(m) = v.as_object_mut() {
+            m.insert("closeToTray".into(), json!(self.close_to_tray));
             m.insert("keepServiceRunning".into(), json!(self.keep_service_running));
             m.insert("backgroundNoticeShown".into(), json!(self.background_notice_shown));
             m.insert("disableLocalServer".into(), json!(self.disable_local_server));
@@ -445,6 +448,7 @@ impl Settings {
             question_submit: QuestionSubmitKey::parse(v["questionSubmitKey"].as_str()),
             pinch_zoom: v["pinchZoom"].as_bool().unwrap_or(d.pinch_zoom),
             spellcheck: v["spellcheck"].as_bool().unwrap_or(d.spellcheck),
+            close_to_tray: v["closeToTray"].as_bool().unwrap_or(d.close_to_tray),
             keep_service_running: v["keepServiceRunning"].as_bool().unwrap_or(d.keep_service_running),
             background_notice_shown: v["backgroundNoticeShown"].as_bool().unwrap_or(d.background_notice_shown),
             disable_local_server: v["disableLocalServer"].as_bool().unwrap_or(d.disable_local_server),
@@ -699,6 +703,7 @@ pub fn close_settings(host: &mut dyn SettingsHost) {
         }
     }
     pages::theme_picker::dispose(host);
+    pages::font_suggest::dispose(host);
     host.settings_pages_mut().blur_fields();
     if was_open { host.on_overlay_closed(OVERLAY_ID); }
 }
