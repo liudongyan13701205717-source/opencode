@@ -815,12 +815,43 @@ const lowerMessages = Effect.fnUntraced(function* (
         if (part.type === "tool-call") pendingToolCalls.add(part.id)
       }
     }
-    messages.push(...(yield* lowerMessage(message, reasoningField, requireReasoning, lowering)))
+    const lowered = yield* lowerMessage(message, reasoningField, requireReasoning, lowering)
+    // Strict Mistral-style templates reject adjacent user messages, which arise when the assistant
+    // turns between two user turns drop as reasoning-only (`opencode#73194`). Merge into the
+    // previous user message the same way system updates already merge.
+    const previous = messages.at(-1)
+    const loweredUser =
+      message.role === "user" &&
+      lowered.length === 1 &&
+      lowered[0].role === "user" &&
+      isUserMessage(lowered[0])
+        ? lowered[0]
+        : undefined
+    if (previous !== undefined && loweredUser !== undefined && isUserMessage(previous)) {
+      messages[messages.length - 1] = mergeUserMessages(previous, loweredUser)
+      continue
+    }
+    messages.push(...lowered)
   }
   flushSystemUpdates()
   flushAttachments()
   return messages
 })
+
+const isUserMessage = (message: OpenAIChatMessage): message is Extract<OpenAIChatMessage, { readonly role: "user" }> =>
+  message.role === "user"
+
+const mergeUserMessages = (
+  previous: { readonly role: "user"; readonly content: string | ReadonlyArray<OpenAIChatUserContent> },
+  next: { readonly role: "user"; readonly content: string | ReadonlyArray<OpenAIChatUserContent> },
+): OpenAIChatMessage => {
+  if (typeof previous.content === "string" && typeof next.content === "string")
+    return { role: "user", content: `${previous.content}\n${next.content}` }
+  const previousParts =
+    typeof previous.content === "string" ? [{ type: "text" as const, text: previous.content }] : previous.content
+  const nextParts = typeof next.content === "string" ? [{ type: "text" as const, text: next.content }] : next.content
+  return { role: "user", content: [...previousParts, ...nextParts] }
+}
 
 // Anthropic via LiteLLM and Amazon Bedrock require `tools` to be present
 // whenever the conversation history contains tool calls/results. Send an
