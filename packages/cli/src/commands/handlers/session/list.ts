@@ -24,6 +24,8 @@ const handler = Effect.fn("cli.session.list")(function* (
           parentID: null,
           order: "desc",
           limit: Option.getOrElse(input.maxCount, () => 100),
+          // `run --archived` records sessions out of the lists (its docs say so); `--include-archived` opts back in.
+          archived: input.includeArchived ? undefined : false,
         },
         { signal },
       ),
