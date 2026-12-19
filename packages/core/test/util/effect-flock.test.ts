@@ -164,6 +164,48 @@ describe("util.effect-flock", () => {
   )
 
   it.live(
+    "reclaims a stale lock dir while the process clock lags behind the wall clock (#71313)",
+    Effect.gen(function* () {
+      // A wall-clock step after process start (NTP correction, dual-boot) leaves
+      // `performance.timeOrigin + performance.now()` behind every file mtime, which kept stale
+      // locks unreclaimable for as long as the step lasted.
+      const timeOrigin = performance.timeOrigin
+      Object.defineProperty(performance, "timeOrigin", {
+        value: timeOrigin - 6 * 60 * 60 * 1000,
+        configurable: true,
+      })
+      const restore = () => {
+        delete (performance as { timeOrigin?: number }).timeOrigin
+      }
+      try {
+        const flock = yield* EffectFlock.Service
+        const tmp = (yield* Effect.acquireDisposable(Effect.promise(() => tmpdir("eflock-test-")))).path
+        const dir = path.join(tmp, "locks")
+        const key = "eflock:stale-clock-lag"
+        const lockDir = lock(dir, key)
+
+        yield* Effect.promise(async () => {
+          await fs.mkdir(lockDir, { recursive: true })
+          const old = new Date(Date.now() - 120_000)
+          await fs.utimes(lockDir, old, old)
+        })
+
+        let hit = false
+        yield* flock.withLock(
+          Effect.sync(() => {
+            hit = true
+          }),
+          key,
+          dir,
+        )
+        expect(hit).toBe(true)
+      } finally {
+        restore()
+      }
+    }),
+  )
+
+  it.live(
     "recovers from stale breaker",
     Effect.gen(function* () {
       const flock = yield* EffectFlock.Service
