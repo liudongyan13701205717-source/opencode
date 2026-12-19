@@ -185,6 +185,11 @@ export const rootCause = (error: unknown): unknown =>
 
 const CONNECTION_LOST = "Connection lost while reading the response"
 
+// undici's own read timeouts mean the provider stopped sending, not that the connection failed: the
+// retry policy budgets them as timeouts instead of burning the general failure allowance
+// (`opencode#71171`).
+const UNDICI_TIMEOUT_CODES = new Set(["UND_ERR_BODY_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT"])
+
 /** One of the executor's body limits elapsed while reading the response; `scope` names which. */
 export class BodyTimeoutError extends Cause.TimeoutError {
   constructor(
@@ -224,6 +229,16 @@ export const httpError = (input: {
   // A runtime that names its own code for the timeout reports a connection failure.
   if ((Cause.isTimeoutError(input.error) || Cause.isTimeoutError(source)) && code !== undefined)
     return transportError({ message: message ?? "HTTP transport timed out", code })
+  if (code !== undefined && UNDICI_TIMEOUT_CODES.has(code))
+    return new AIError({
+      reason: new AIError.Timeout({
+        message: detail ?? message ?? "HTTP transport timed out",
+        cause: source,
+        http: input.http,
+        operation: input.operation,
+        url: request.url,
+      }),
+    })
   if (Cause.isTimeoutError(input.error) || Cause.isTimeoutError(source))
     return new AIError({
       reason: new AIError.Timeout({
