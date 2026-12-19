@@ -706,7 +706,7 @@ fn tokens(value: i64) -> String {
 }
 
 /// Models to select right after a sign-in instead of opening the picker; the same table as the TypeScript clients.
-const SIGN_IN_DEFAULTS: &[(&str, &str, &str)] = &[("google-ai-plan", "gemini-4-hydrogen", "high")];
+const SIGN_IN_DEFAULTS: &[(&str, &str, &str)] = &[("google-ai-plan", "gemini-helium", "high")];
 
 /// `openAfterSignIn`: selects the provider's recommended model, or lists the models the integration just connected.
 pub fn show_after_sign_in(local: &Rc<Local>, integration: Option<String>) {
@@ -875,8 +875,8 @@ pub fn prompt_selection(tui: &Tui) -> Option<crate::prompt::metadata::Selection>
     });
     // A configured model can fail to resolve while the provider catalog is still streaming (the
     // model list answers empty before the providers settle): painting it then shows the onboarding
-    // copy for a setup that HAS a provider (`opencode#73335`). Only a setup with nothing
-    // configured shows that copy.
+    // copy for a setup that HAS a provider (opencode#73335). Only a setup with nothing configured
+    // shows that copy.
     if model.is_none()
         && (agent.model.as_ref().is_some() || local.configured().is_some())
     {
