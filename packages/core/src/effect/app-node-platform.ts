@@ -2,20 +2,33 @@ import { AI } from "@opencode/ai/effect"
 import { Context, Effect, Layer, Option } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest } from "effect/http"
 import { Socket } from "effect/socket"
+import { Agent } from "undici"
 import { makeGlobalNode } from "@opencode/util/effect/app-node"
 import { httpClient } from "@opencode/util/effect/app-node-platform"
 import { ClientTls } from "#client-tls"
 import { App } from "../app.js"
 import { WebSocketConstructor } from "./websocket-constructor.js"
 
-// Bun's fetch ends a request after five quiet minutes, before provider routes' own header and chunk timeouts.
-const withoutBunTimeout = Layer.effect(
+// Bun's fetch ends a request after five quiet minutes, and undici (the Node fetch) does the same
+// through its default 300 s body timeout — both before provider routes' own header and chunk
+// timeouts. Give both runtimes the same reprieve and let the routes' own timeouts govern
+// (`opencode#71171`): Bun honors `timeout: false`; Node needs a dispatcher, because undici ignores
+// that property — and Bun's undici shim lacks the Agent class, so the dispatcher is Node-only.
+const withoutRuntimeFetchTimeout = Layer.effect(
   HttpClient.HttpClient,
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
+    const init: Record<string, unknown> = { timeout: false }
+    if (typeof process.versions.bun !== "string") {
+      const dispatcher = yield* Effect.acquireRelease(
+        Effect.sync(() => new Agent({ bodyTimeout: 0, headersTimeout: 0 })),
+        (agent) => Effect.promise(() => agent.close().then(() => undefined)),
+      )
+      init.dispatcher = dispatcher
+    }
     return HttpClient.transformResponse(
       client,
-      Effect.provideService(FetchHttpClient.RequestInit, { timeout: false } as BunFetchRequestInit),
+      Effect.provideService(FetchHttpClient.RequestInit, init as BunFetchRequestInit),
     )
   }),
 )
@@ -69,7 +82,7 @@ export const aiHttpClient = makeGlobalNode({
         request.headers["user-agent"] ? request : HttpClientRequest.setHeader(request, "User-Agent", userAgent),
       )
     }),
-  ).pipe(Layer.provide(withoutBunTimeout), Layer.provide(withClientCertificate)),
+  ).pipe(Layer.provide(withoutRuntimeFetchTimeout), Layer.provide(withClientCertificate)),
   deps: [App.node, httpClient],
 })
 
