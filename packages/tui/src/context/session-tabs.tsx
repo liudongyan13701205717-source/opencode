@@ -179,11 +179,16 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
             ? ("question" as const)
             : (false as const),
         // Parked synthetic context (user shells, plan reminders) stays pending without execution; only work counts as busy.
-        busy: members.some(
-          (id) =>
-            data.session.status(id) === "running" ||
-            data.session.pending.list(id).some((item) => item.type !== "synthetic"),
-        ),
+        // A pre-promote failure settles the session to idle with its prompt still in the inbox: only
+        // prompts admitted after the last idle are work — earlier ones were left behind by a failed
+        // run and would keep the tab busy forever (`opencode#73282`).
+        busy: members.some((id) => {
+          if (data.session.status(id) === "running") return true
+          const idle = data.session.get(id)?.time.idle
+          return data.session.pending
+            .list(id)
+            .some((item) => item.type !== "synthetic" && (idle === undefined || item.time.created > idle))
+        }),
         renaming: data.session.title.pending(session),
       }
     }
