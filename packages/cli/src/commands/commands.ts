@@ -486,6 +486,10 @@ const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME
               Flag.withDescription("Output format"),
               Flag.withDefault("table"),
             ),
+            includeArchived: Flag.Boolean("include-archived").pipe(
+              Flag.withDescription("Include archived sessions (they are hidden by default)"),
+              Flag.withDefault(false),
+            ),
           },
         }),
         Spec.make("delete", {
