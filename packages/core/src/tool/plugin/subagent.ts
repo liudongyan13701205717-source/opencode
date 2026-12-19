@@ -107,6 +107,13 @@ export const Plugin = {
                 return yield* new ToolFailure({
                   message: `Subagent depth limit reached (${limit}). Increase "experimental.subagent_depth" to allow nested subagents.`,
                 })
+              // Checked before anything is switched or created: the value was lost on the way here, so the caller
+              // gets to resend it instead of a child on a model it never asked for.
+              if (input.model === "")
+                return yield* new ToolFailure({
+                  message:
+                    'The model argument arrived empty, so no model was requested. Call again with "providerID/modelID", or leave model out to use the agent\'s model.',
+                })
               const agent = yield* agents.resolve(input.agent)
               if (agent === undefined) return yield* new ToolFailure({ message: `Unknown agent: ${input.agent}` })
               if (agent.mode === "primary")
@@ -221,13 +228,15 @@ export const Plugin = {
       )
       .pipe(Effect.orDie)
 
+    // A provider that fills every optional argument sends `sessionID: ""`, which means no session was named.
+    // An empty `model` is left alone: the caller named a model and its value did not arrive, and dropping it would
+    // run the child on another model while reporting success (#73344).
     yield* ctx.tool.hook("execute.before", (event) =>
       Effect.sync(() => {
         if (event.tool !== name || !Predicate.isObject(event.input)) return
-        if (event.input.model !== "" && event.input.sessionID !== "") return
+        if (event.input.sessionID !== "") return
         const input = { ...event.input }
-        if (input.model === "") delete input.model
-        if (input.sessionID === "") delete input.sessionID
+        delete input.sessionID
         event.input = input
       }),
     )
