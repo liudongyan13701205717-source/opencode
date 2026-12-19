@@ -518,7 +518,7 @@ describe("SubagentTool", () => {
               type: "tool-call",
               id: "call-subagent",
               name: SubagentTool.name,
-              input: { agent: "reviewer", description: "review", prompt: "review this", model: "", sessionID: "" },
+              input: { agent: "reviewer", description: "review", prompt: "review this", sessionID: "" },
             },
           })
 
@@ -560,6 +560,53 @@ describe("SubagentTool", () => {
     ),
   )
 
+  it.live("rejects an empty model instead of silently dropping the requested model", () =>
+    tmpdirScoped().pipe(
+      Effect.flatMap((dir) =>
+        Effect.gen(function* () {
+          const location = Location.Ref.make({ directory: AbsolutePath.make(dir.path) })
+          const sessions = yield* Session.Service
+          const parent = yield* sessions.create({ location, model: parentModel })
+          yield* withSubagent(parent.location)
+          const locations = yield* LocationServiceMap.Service
+          const registry = yield* Tool.Service.pipe(Effect.provide(locations.get(parent.location)))
+          const call = (id: string, input: Record<string, unknown>) =>
+            executeTool(registry, {
+              sessionID: parent.id,
+              ...toolIdentity,
+              call: {
+                type: "tool-call" as const,
+                id,
+                name: SubagentTool.name,
+                input: { agent: "reviewer", description: "review", prompt: "review this", ...input },
+              },
+            })
+
+          // A provider that sends `model` without its value left the child on another model while reporting success.
+          expect(yield* call("call-empty-model", { model: "" })).toEqual({
+            status: "error",
+            error: {
+              type: "tool.execution",
+              message:
+                'The model argument arrived empty, so no model was requested. Call again with "providerID/modelID", or leave model out to use the agent\'s model.',
+            },
+          })
+          expect((yield* sessions.list({ parentID: parent.id })).data).toHaveLength(0)
+
+          // An existing child is not switched either.
+          const spawned = yield* call("call-override", { model: "test/override#fast" })
+          const childID = outputSessionID(spawned.metadata)
+          expect(yield* call("call-empty-model-continue", { sessionID: childID, model: "" })).toMatchObject({
+            status: "error",
+            error: { type: "tool.execution", message: expect.stringContaining("arrived empty") },
+          })
+          expect((yield* sessions.get(childID)).model).toEqual(overrideModel)
+          expect((yield* sessions.inbox(childID)).filter((message) => message.type === "user")).toHaveLength(1)
+        }),
+      ),
+    ),
+  )
+
   it.live("continues an existing child session", () =>
     tmpdirScoped().pipe(
       Effect.flatMap((dir) =>
@@ -594,7 +641,6 @@ describe("SubagentTool", () => {
                 description: "follow up",
                 prompt: "continue this",
                 sessionID: childID,
-                model: "",
               },
             },
           })
