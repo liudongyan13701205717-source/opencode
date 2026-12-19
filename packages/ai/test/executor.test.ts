@@ -1,9 +1,10 @@
-import { describe, expect } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import { Deferred, Effect, Fiber, Layer, Ref, Stream } from "effect"
 import { Headers, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { Socket } from "effect/socket"
 import { AI, ai, AIError, HttpContext } from "../src/effect.js"
 import { RequestExecutor, type HttpMiddleware } from "../src/route/executor.js"
+import { httpError } from "../src/route/executor-service.js"
 import { WebSocketTransport, type WebSocketChannelExecutor } from "../src/route/transport/index.js"
 import { OpenAIChat } from "../src/protocols/openai-chat.js"
 import { openai } from "../src/providers/openai.js"
@@ -1184,4 +1185,23 @@ describe("WebSocket channel execution", () => {
       expect(yield* Ref.get(commits)).toBe(0)
     }),
   )
+})
+
+describe("httpError classification", () => {
+  const undiciError = (code: string) => {
+    const error = Object.assign(new Error("Body Timeout Error"), { code })
+    const request = HttpClientRequest.get("https://provider.test/v1/models")
+    const decode = new HttpClientError.DecodeError({ cause: error, request })
+    const responseError = new HttpClientError.HttpClientError({ reason: decode })
+    return httpError({ error: responseError, request, operation: "read" })
+  }
+
+  test("classifies undici body timeouts as timeouts so the retry policy budgets them (#71171)", () => {
+    expect(undiciError("UND_ERR_BODY_TIMEOUT").reason._tag).toBe("Timeout")
+    expect(undiciError("UND_ERR_HEADERS_TIMEOUT").reason._tag).toBe("Timeout")
+  })
+
+  test("keeps other undici failures as network errors", () => {
+    expect(undiciError("UND_ERR_SOCKET").reason._tag).toBe("Network")
+  })
 })
