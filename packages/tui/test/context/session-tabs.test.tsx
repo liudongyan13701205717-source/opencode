@@ -1013,3 +1013,41 @@ test("add inherits the current session location when configured", async () => {
     await setup.destroy()
   }
 })
+
+test("ignores a prompt left behind by a failed pre-promote run (#73282)", async () => {
+  const setup = await renderSessionTabs("active")
+  try {
+    await wait(() => setup.data.session.get("active") !== undefined)
+    const now = Date.now()
+    const item = {
+      type: "user" as const,
+      payload: { text: "work" },
+      delivery: "steer" as const,
+      time: { created: now - 5_000 },
+    }
+    setup.emit({
+      id: "evt_admitted",
+      created: now - 5_000,
+      type: "session.inbox.enqueued",
+      durable: { aggregateID: "active", seq: 1, version: 1 },
+      data: { sessionID: "active", inboxID: "msg_1", item },
+    })
+    await wait(() => setup.tabs.status("active").busy)
+    // The run fails before the inbox promotes: the session settles idle with the prompt still
+    // pending, which must not keep the tab busy.
+    setup.setSessionTime("active", { idle: now - 1_000 })
+    setup.emit({
+      id: "evt_failed",
+      created: now - 1_000,
+      type: "session.execution.failed",
+      durable: { aggregateID: "active", seq: 2, version: 1 },
+      data: { sessionID: "active", error: { type: "provider", message: "Model unavailable: desk/missing" } },
+    })
+    await wait(() => !setup.tabs.status("active").busy)
+    // A prompt admitted after the failure is still work.
+    setup.emit(admitted("active", "msg_2"))
+    await wait(() => setup.tabs.status("active").busy)
+  } finally {
+    await setup.destroy()
+  }
+})
