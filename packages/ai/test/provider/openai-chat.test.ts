@@ -1282,8 +1282,7 @@ describe("OpenAI Chat route", () => {
       )
 
       expect(prepared.body.messages).toEqual([
-        { role: "user", content: "Before." },
-        { role: "user", content: "Retry." },
+        { role: "user", content: "Before.\nRetry." },
       ])
     }),
   )
