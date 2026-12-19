@@ -117,6 +117,24 @@ async function execute(input: RunCommandInput, prepared: Prepared, endpoint: End
     return undefined
   })
   if (!target) return
+  // The server validates the run's model only when the prompt executes, after the title job has
+  // already been scheduled off the admission. A stale `--model` would still send the title request,
+  // so check the selection here first (`opencode#73176`). Providers with an identity sign in through
+  // the server instead, where their models appear only after that.
+  if (target.model) {
+    const [models, providers] = await Promise.all([
+      client.model.list({ location: target.location }).catch(() => undefined),
+      client.provider.list({ location: target.location }).catch(() => undefined),
+    ])
+    if (models && providers) {
+      const model = models.data.find((model) => model.providerID === target.model!.providerID && model.id === target.model!.id)
+      const provider = providers.data.find((provider) => provider.id === target.model!.providerID)
+      if ((!model || !model.enabled) && !provider?.experimental?.identity) {
+        reportRunError(input, `Model unavailable: ${target.model.providerID}/${target.model.id}`, target.session.id)
+        return
+      }
+    }
+  }
   const title =
     !target.resume && input.title !== undefined
       ? input.title || prepared.message.slice(0, 50) + (prepared.message.length > 50 ? "..." : "")
