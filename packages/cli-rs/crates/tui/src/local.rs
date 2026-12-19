@@ -570,7 +570,7 @@ impl Local {
         }
     }
 
-    fn configured(&self) -> Option<Selection> {
+    pub(crate) fn configured(&self) -> Option<Selection> {
         let choice = self.catalog(|data| data?.config.as_deref().and_then(crate::prompt::metadata::configured))?;
         Some(Selection { model: Model::new(&choice.provider_id, &choice.model_id), variant: choice.variant })
     }
