@@ -239,6 +239,16 @@ else
         package_name="@opencode-ai/cli-$target"
         http_status=$(curl -sL --connect-timeout 10 -o /dev/null -w "%{http_code}" "$npm_registry/@opencode-ai%2fcli-$target/$specific_version" || true)
     fi
+    # V1 releases ship in the original unscoped package only, and the scoped V1 archives carry the
+    # internal bin name (`lildax`) instead of `opencode`, so prefer the original package for V1
+    # versions (`opencode#72894`).
+    if [ -n "$requested_version" ] && [ "${requested_version%%.*}" = "1" ]; then
+        v1_status=$(curl -sL --connect-timeout 10 -o /dev/null -w "%{http_code}" "$npm_registry/opencode-$target/$specific_version" || true)
+        if [ "$v1_status" = "200" ]; then
+            package_name="opencode-$target"
+            http_status="200"
+        fi
+    fi
 
     if [ "$http_status" = "404" ]; then
         echo -e "${RED}Error: Version ${specific_version} is not available for $target${NC}"
