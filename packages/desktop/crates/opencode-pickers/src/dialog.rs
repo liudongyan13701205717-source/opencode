@@ -14,9 +14,11 @@ use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
 use opencode_kit::model::{effort_label, is_default_effort};
+use opencode_search::case_fold::{contains_fold, lower_query};
 use opencode_ui::palette::{Elevate as _, Pal};
 use opencode_ui::popover::{self as pop, LIST};
 use opencode_ui::style::UI;
+use opencode_ui::virtual_key::with_prefixed_key;
 use rune::{El, Icon, Span, Spring, Transition, Tx, col, el, icon, rich, row, text};
 use rune_theme_opencode::icons as ic;
 use rustc_hash::FxHasher;
@@ -228,7 +230,9 @@ fn memo_model_row<S: PickerHost>(
         .hash(&mut h);
     let inputs = ModelRowInputs { lit, selected, starred, mark, budget, effort };
     // `rune::memo` assigns its ID as the root element's key, preserving `option-*` lookups.
-    rune::memo(format!("option-{}", item.key), h.finish(), || model_row(s, p, item, inputs))
+    with_prefixed_key("option-", item.key.as_str(), |key| {
+        rune::memo(key, h.finish(), || model_row(s, p, item, inputs))
+    })
 }
 
 /// A model's row (`select-dialog.tsx:911-979`, `select-dialog.css:177-218`): its check slot, its
@@ -316,12 +320,21 @@ fn search_match(name: &str, query: &str) -> Option<std::ops::Range<usize>> {
         }
         return hay.windows(needle.len()).position(|w| w.eq_ignore_ascii_case(needle)).map(|at| at..at + needle.len());
     }
-    let needle = query.to_lowercase();
-    let hay = name.to_lowercase();
-    if needle.is_empty() || hay.len() != name.len() {
+    let needle = lower_query(query);
+    if needle.is_empty() {
         return None;
     }
-    hay.find(&needle).map(|at| at..at + needle.len())
+    let needle: &str = &needle;
+    // Skip `name.to_lowercase()` allocation on unmatched rows while keeping exact Unicode
+    // byte-length parity (including `İ`, `K`, and contextual `Σ`) on hits.
+    if !contains_fold(name, needle) {
+        return None;
+    }
+    let hay = name.to_lowercase();
+    if hay.len() != name.len() {
+        return None;
+    }
+    hay.find(needle).map(|at| at..at + needle.len())
 }
 
 /// A `ghost-muted` button at the search's end (`select-dialog.tsx:1010-1034`): it closes the
