@@ -94,7 +94,11 @@ export namespace EffectFlock {
   // ---------------------------------------------------------------------------
 
   function wall() {
-    return performance.timeOrigin + performance.now()
+    // File mtimes are wall-clock stamps, so the comparison must use the wall clock too. The
+    // process-relative `performance.timeOrigin + performance.now()` drifts behind the wall clock
+    // whenever the system clock is stepped after process start (NTP correction, dual-boot), which
+    // made stale locks look fresh forever and blocked their recovery (`opencode#71313`).
+    return Date.now()
   }
 
   const mtimeMs = (info: FileSystem.File.Info) => Option.getOrElse(info.mtime, () => new Date(0)).getTime()
