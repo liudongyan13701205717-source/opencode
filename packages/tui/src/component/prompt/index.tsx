@@ -203,10 +203,11 @@ function formatEditorContext(selection: EditorSelection) {
 function argumentSlash(input: string, commands: readonly KeymapCommand[]) {
   const head = parseSlashHead(input, /\s/)
   if (!head) return
+  // Commands without arguments count too: the popup usually runs them, but a dismissed popup (its
+  // dismissal is remembered per text) or a stale suggestion state must not turn `/new` into a
+  // literal prompt (`opencode#73183`).
   const command = commands.find(
-    (command) =>
-      command.slash?.arguments &&
-      (command.slash.name === head.name || command.slash.aliases?.includes(head.name) === true),
+    (command) => command.slash && (command.slash.name === head.name || command.slash.aliases?.includes(head.name) === true),
   )
   if (!command) return
   return { command, input: head.arguments }
