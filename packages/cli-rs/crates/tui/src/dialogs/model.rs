@@ -873,5 +873,14 @@ pub fn prompt_selection(tui: &Tui) -> Option<crate::prompt::metadata::Selection>
         model_id: selection.model.model_id,
         variant: selection.variant,
     });
+    // A configured model can fail to resolve while the provider catalog is still streaming (the
+    // model list answers empty before the providers settle): painting it then shows the onboarding
+    // copy for a setup that HAS a provider (`opencode#73335`). Only a setup with nothing
+    // configured shows that copy.
+    if model.is_none()
+        && (agent.model.as_ref().is_some() || local.configured().is_some())
+    {
+        return None;
+    }
     Some(crate::prompt::metadata::Selection { agent, model })
 }
